@@ -66,3 +66,10 @@ reports are handled privately as described in [SECURITY.md](SECURITY.md).
 
 By contributing you agree that your changes are licensed under the MIT
 License. There is no separate CLA.
+
+
+## Автоматическое ревью
+
+Пул-реквесты автоматически проверяет CodeRabbit на русском языке.
+Его замечания нужно разобрать до мержа; проверка `CodeRabbit` входит в
+обязательные status checks ветки `main`.
