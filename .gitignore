@@ -35,3 +35,6 @@ frontend/coverage/
 /docs/superpowers/
 /docs/adr/
 /.superpowers/
+
+# Скомпилированные локальные бинарники демо
+/deploy/demo/fake-telemt/fake-telemt
