@@ -47,3 +47,9 @@ reviews:
       mode: warning
     description:
       mode: warning
+  auto_approvals:
+    enabled: true
+    min_blocking_severity: major
+    max_merge_risk: moderate
+    approve_on_skipped_review: false
+    allow_author_approval: true
