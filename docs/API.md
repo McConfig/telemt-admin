@@ -586,6 +586,31 @@ URL и возвращает `{"sent":true,"status":204}`. Ошибка дост�
 | POST | `/api/proxy/apply` | `{patch, confirm}`; применяет с `If-Match` и reload |
 | GET | `/api/proxy/reload/{id}` | статус перезагрузки |
 
+Ответ `POST /api/proxy/apply`:
+
+```json
+{
+  "revision": "…",
+  "changedPaths": ["censorship.tls_domain"],
+  "restartRequired": true,
+  "reloadId": 0,
+  "runtimeReloadRequired": false,
+  "processRestartRequired": true,
+  "deferredProcessFields": ["censorship.tls_domain"]
+}
+```
+
+`processRestartRequired` — точный признак того, что часть изменений
+записана в конфиг, но работает только после перезапуска процесса telemt.
+`deferredProcessFields` перечисляет такие пути. `restartRequired` —
+legacy-флаг: он бывает `true` и при перезагрузке поколения
+(`runtimeReloadRequired`), которая не требует перезапуска процесса.
+Поэтому панель показывает предупреждение и команду
+`docker compose restart telemt` только при `processRestartRequired`;
+`restartRequired` используется как fallback, если
+`runtimeReloadRequired=false`. Такие изменения не считаются
+применёнными до перезапуска.
+
 Экспорт отдаёт `application/yaml` с `Content-Disposition: attachment` и
 `Cache-Control: no-store`. Блоки: `settings`, `limitTemplates`, `proxy`,
 `users`, `services`, `clients`.
