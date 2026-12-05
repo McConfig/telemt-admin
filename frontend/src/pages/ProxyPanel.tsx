@@ -110,6 +110,10 @@ export default function ProxyPanel() {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [reload, setReload] = useState('');
+  const [restart, setRestart] = useState<{ required: boolean; fields: string[] }>({
+    required: false,
+    fields: [],
+  });
   const [search, setSearch] = useState('');
   const [jsonEditor, setJsonEditor] = useState<JsonEditor | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -284,7 +288,12 @@ export default function ProxyPanel() {
     setMessage('');
     try {
       const out = await api.proxyApply(patch, confirm);
-      setMessage(`Применено, ревизия ${out.revision.slice(0, 12)}`);
+      const restartRequired = Boolean(out.restartRequired || out.processRestartRequired);
+      setRestart({
+        required: restartRequired,
+        fields: restartRequired ? (out.deferredProcessFields ?? []) : [],
+      });
+      setMessage(restartRequired ? '' : `Применено, ревизия ${out.revision.slice(0, 12)}`);
       setConfirm(false);
       await load();
       if (out.reloadId) {
@@ -329,6 +338,11 @@ export default function ProxyPanel() {
         <div className="proxy-cell proxy-name">
           <div className="proxy-name-line">
             <Text>{field.path}</Text>
+            {field.apply.reload === 'process_restart' && (
+              <Label theme="warning" size="s">
+                нужен перезапуск
+              </Label>
+            )}
             {help && (
               <Popover
                 trigger="click"
@@ -423,6 +437,16 @@ export default function ProxyPanel() {
         </div>
         {error && <Alert theme="danger" message={error} onClose={() => setError('')} />}
         {message && <Alert theme="success" message={message} onClose={() => setMessage('')} />}
+        {restart.required && (
+          <Alert
+            theme="warning"
+            title="Сохранено, но требует перезапуска telemt"
+            message={`Процесс telemt работает со старыми значениями. Отложенные параметры: ${
+              restart.fields.length > 0 ? restart.fields.join(', ') : 'есть параметры, которым нужен перезапуск'
+            }. Перезапустите контейнер командой docker compose restart telemt.`}
+            onClose={() => setRestart({ required: false, fields: [] })}
+          />
+        )}
         {reload && <Text className="muted">{reload}</Text>}
         <TextInput
           placeholder="Поиск по параметру или значению"

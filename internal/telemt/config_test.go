@@ -42,6 +42,21 @@ func TestPatchConfigSendsIfMatchAndReload(t *testing.T) {
 	}
 }
 
+func TestPatchConfigReadsRestartRequired(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true,"revision":"rev2","data":{"changed_paths":["censorship.tls_domain"],"restart_required":true,"process_restart_required":true,"deferred_process_fields":["censorship.tls_domain"]}}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "", time.Second)
+	got, err := c.PatchConfig(context.Background(), map[string]any{"censorship": map[string]any{"tls_domain": "x"}}, "rev1", true)
+	if err != nil || !got.RestartRequired || !got.ProcessRestartRequired {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if len(got.DeferredProcessFields) != 1 || got.DeferredProcessFields[0] != "censorship.tls_domain" {
+		t.Fatalf("deferred: %+v", got.DeferredProcessFields)
+	}
+}
+
 func TestPatchConfigMapsConflict(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusConflict)

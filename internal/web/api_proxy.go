@@ -114,7 +114,8 @@ func (s *Server) apiProxyApply(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"revision": res.Revision, "changedPaths": res.ChangedPaths,
-		"reloadId": res.ReloadID, "runtimeReloadRequired": res.RuntimeReloadRequired,
+		"restartRequired": res.RestartRequired,
+		"reloadId":        res.ReloadID, "runtimeReloadRequired": res.RuntimeReloadRequired,
 		"processRestartRequired": res.ProcessRestartRequired,
 		"deferredProcessFields":  res.DeferredProcessFields,
 	})
