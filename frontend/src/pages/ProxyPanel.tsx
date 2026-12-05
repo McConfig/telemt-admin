@@ -288,12 +288,16 @@ export default function ProxyPanel() {
     setMessage('');
     try {
       const out = await api.proxyApply(patch, confirm);
-      const restartRequired = Boolean(out.restartRequired || out.processRestartRequired);
+      // process_restart_required — точный признак. restart_required — legacy:
+      // он бывает true и при перезагрузке поколения без перезапуска процесса.
+      const processRestart = Boolean(
+        out.processRestartRequired || (out.restartRequired && !out.runtimeReloadRequired),
+      );
       setRestart({
-        required: restartRequired,
-        fields: restartRequired ? (out.deferredProcessFields ?? []) : [],
+        required: processRestart,
+        fields: processRestart ? (out.deferredProcessFields ?? []) : [],
       });
-      setMessage(restartRequired ? '' : `Применено, ревизия ${out.revision.slice(0, 12)}`);
+      setMessage(processRestart ? '' : `Применено, ревизия ${out.revision.slice(0, 12)}`);
       setConfirm(false);
       await load();
       if (out.reloadId) {

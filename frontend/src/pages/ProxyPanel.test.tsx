@@ -102,6 +102,32 @@ describe('ProxyPanel', () => {
     expect(screen.queryByText(/Применено, ревизия/)).not.toBeInTheDocument();
   });
 
+  it('не требует перезапуска процесса при generation reload', async () => {
+    stubFetch({
+      '/api/proxy/schema': schema,
+      '/api/proxy/config': { revision: 'rev1', config: { general: { links: { public_host: 'old.example' } } } },
+      '/api/proxy/validate': { ok: true, changedPaths: [] },
+      '/api/proxy/apply': {
+        revision: 'rev2',
+        changedPaths: ['general.links.public_host'],
+        reloadId: 8,
+        restartRequired: true,
+        runtimeReloadRequired: true,
+        processRestartRequired: false,
+        deferredProcessFields: [],
+      },
+      '/api/proxy/reload/8': { reload_id: 8, state: 'succeeded' },
+    });
+    renderUI(<ProxyPanel />);
+    const input = await screen.findByLabelText('general.links.public_host');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'new.example');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Подтвердить опасные изменения' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    expect(await screen.findByText('Применено, ревизия rev2')).toBeInTheDocument();
+    expect(screen.queryByText('Сохранено, но требует перезапуска telemt')).not.toBeInTheDocument();
+  });
+
   it('показывает конфликт ревизии', async () => {
     stubFetch({
       '/api/proxy/schema': schema,

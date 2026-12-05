@@ -600,11 +600,16 @@ URL и возвращает `{"sent":true,"status":204}`. Ошибка дост�
 }
 ```
 
-`restartRequired` и `processRestartRequired` означают, что часть изменений
+`processRestartRequired` — точный признак того, что часть изменений
 записана в конфиг, но работает только после перезапуска процесса telemt.
-`deferredProcessFields` перечисляет такие пути. Панель показывает
-предупреждение и команду `docker compose restart telemt`; успешным
-применением такие изменения не считаются.
+`deferredProcessFields` перечисляет такие пути. `restartRequired` —
+legacy-флаг: он бывает `true` и при перезагрузке поколения
+(`runtimeReloadRequired`), которая не требует перезапуска процесса.
+Поэтому панель показывает предупреждение и команду
+`docker compose restart telemt` только при `processRestartRequired`;
+`restartRequired` используется как fallback, если
+`runtimeReloadRequired=false`. Такие изменения не считаются
+применёнными до перезапуска.
 
 Экспорт отдаёт `application/yaml` с `Content-Disposition: attachment` и
 `Cache-Control: no-store`. Блоки: `settings`, `limitTemplates`, `proxy`,

@@ -88,7 +88,10 @@ API telemt. Планы импорта живут в Valkey 15 минут и пр
 силу только после перезапуска процесса. Ответ `PATCH /v1/config`
 содержит `restart_required`, `process_restart_required` и
 `deferred_process_fields`. Админка разбирает все три признака и отдаёт
-их клиенту в `POST /api/proxy/apply`.
+их клиенту в `POST /api/proxy/apply`. `process_restart_required` —
+точный признак перезапуска процесса; legacy-флаг `restart_required`
+бывает `true` и при перезагрузке поколения, поэтому используется только
+как fallback при `runtime_reload_required=false`.
 
 Интерфейс различает три исхода: «Применено» — только когда перезапуск не
 требуется; предупреждение со списком отложенных путей и командой
