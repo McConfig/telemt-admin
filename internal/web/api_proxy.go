@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -119,6 +120,58 @@ func (s *Server) apiProxyApply(w http.ResponseWriter, r *http.Request) {
 		"processRestartRequired": res.ProcessRestartRequired,
 		"deferredProcessFields":  res.DeferredProcessFields,
 	})
+}
+
+func (s *Server) apiProxyRestart(w http.ResponseWriter, r *http.Request) {
+	sess := s.requireConfigAdmin(w, r)
+	if sess == nil {
+		return
+	}
+	if s.restart == nil || !s.restart.Enabled() {
+		writeErrorHint(w, http.StatusServiceUnavailable, "restart_unavailable",
+			"Перезапуск telemt не настроен",
+			"задайте TGADMIN_RESTART_URL и TGADMIN_RESTART_TOKEN")
+		return
+	}
+	if s.telemt == nil {
+		writeErrorHint(w, http.StatusServiceUnavailable, "proxy_unavailable",
+			"Control API telemt недоступен", "проверьте TELEMT_API_URL")
+		return
+	}
+	if !s.allowConfigRate("restart", sess.User, 3, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "too_many", "слишком много перезапусков, подождите минуту")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := s.restart.Restart(ctx); err != nil {
+		s.audit(r, "proxy.restart", "telemt", "error")
+		writeErrorHint(w, http.StatusBadGateway, "restart_failed",
+			"Не удалось перезапустить telemt", err.Error())
+		return
+	}
+	s.audit(r, "proxy.restart", "telemt", "ok")
+
+	ready := false
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if err := s.telemt.Ready(ctx); err == nil {
+			ready = true
+			break
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			ready = false
+		case <-time.After(500 * time.Millisecond):
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"restarted": true, "ready": ready})
 }
 
 func (s *Server) apiProxyReload(w http.ResponseWriter, r *http.Request) {

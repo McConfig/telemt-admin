@@ -136,3 +136,30 @@ func TestSecurityDefaults(t *testing.T) {
 		t.Fatal("ожидалась ошибка уровня логов")
 	}
 }
+
+func TestLoadRestartSettings(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"TGADMIN_RESTART_URL":   "http://telemt-restart:8091",
+		"TGADMIN_RESTART_TOKEN": "0123456789abcdef",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.RestartURL != "http://telemt-restart:8091" || cfg.RestartToken != "0123456789abcdef" {
+		t.Fatalf("%q %q", cfg.RestartURL, cfg.RestartToken)
+	}
+}
+
+func TestLoadRestartValidation(t *testing.T) {
+	cases := []map[string]string{
+		{"TGADMIN_RESTART_URL": "http://telemt-restart:8091"},
+		{"TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "ftp://telemt-restart:8091", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "not a url", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+	}
+	for _, values := range cases {
+		if _, err := Load(env(values)); err == nil {
+			t.Fatalf("конфигурация %v принята", values)
+		}
+	}
+}
