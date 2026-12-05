@@ -38,6 +38,7 @@ type ConfigSchema struct {
 type ConfigPatchResult struct {
 	Revision               string   `json:"revision"`
 	ChangedPaths           []string `json:"changed_paths"`
+	RestartRequired        bool     `json:"restart_required"`
 	RuntimeReloadRequired  bool     `json:"runtime_reload_required"`
 	ProcessRestartRequired bool     `json:"process_restart_required"`
 	DeferredProcessFields  []string `json:"deferred_process_fields"`
@@ -97,6 +98,7 @@ func (c *Client) PatchConfig(
 	var data struct {
 		Revision               string   `json:"revision"`
 		ChangedPaths           []string `json:"changed_paths"`
+		RestartRequired        bool     `json:"restart_required"`
 		RuntimeReloadRequired  bool     `json:"runtime_reload_required"`
 		ProcessRestartRequired bool     `json:"process_restart_required"`
 		DeferredProcessFields  []string `json:"deferred_process_fields"`
@@ -111,6 +113,7 @@ func (c *Client) PatchConfig(
 	out := &ConfigPatchResult{
 		Revision:               data.Revision,
 		ChangedPaths:           data.ChangedPaths,
+		RestartRequired:        data.RestartRequired,
 		RuntimeReloadRequired:  data.RuntimeReloadRequired,
 		ProcessRestartRequired: data.ProcessRestartRequired,
 		DeferredProcessFields:  data.DeferredProcessFields,

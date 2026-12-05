@@ -50,6 +50,35 @@ func TestProxyValidateAndApply(t *testing.T) {
 	}
 }
 
+func TestProxyApplyReportsRestartRequired(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/config/validate":
+			_, _ = w.Write([]byte(`{"ok":true,"data":{}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/config":
+			_, _ = w.Write([]byte(`{"ok":true,"revision":"rev1","data":{}}`))
+		case r.Method == http.MethodPatch:
+			_, _ = w.Write([]byte(`{"ok":true,"revision":"rev2","data":{"changed_paths":["censorship.tls_domain"],"restart_required":true,"process_restart_required":true,"deferred_process_fields":["censorship.tls_domain"]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s.telemt = telemt.New(srv.URL, "", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/apply",
+		`{"patch":{"censorship":{"tls_domain":"new"}},"confirm":true}`, tok, csrf)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	if !strings.Contains(body, `"restartRequired":true`) ||
+		!strings.Contains(body, `"processRestartRequired":true`) ||
+		!strings.Contains(body, `"deferredProcessFields":["censorship.tls_domain"]`) {
+		t.Fatalf("ответ без статуса перезапуска: %s", body)
+	}
+}
+
 func TestProxyApplyRequiresConfirmForDangerousPath(t *testing.T) {
 	s, tok, csrf := coverageServer(t)
 	rr := call(t, s, "POST", "/api/proxy/apply",

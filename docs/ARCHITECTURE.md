@@ -81,6 +81,29 @@ API telemt. Планы импорта живут в Valkey 15 минут и пр
 `PATCH /v1/config` с `If-Match` и `reload`. Порт, bind-адреса,
 `auth_header` и `access.*` недоступны через API и остаются в файле.
 
+### Применение конфигурации прокси
+
+Решение от 2026-12-05. Control API telemt применяет патч частично: поля
+с `apply.reload = "process_restart"` записываются в файл, но вступают в
+силу только после перезапуска процесса. Ответ `PATCH /v1/config`
+содержит `restart_required`, `process_restart_required` и
+`deferred_process_fields`. Админка разбирает все три признака и отдаёт
+их клиенту в `POST /api/proxy/apply`. `process_restart_required` —
+точный признак перезапуска процесса; legacy-флаг `restart_required`
+бывает `true` и при перезагрузке поколения, поэтому используется только
+как fallback при `runtime_reload_required=false`.
+
+Интерфейс различает три исхода: «Применено» — только когда перезапуск не
+требуется; предупреждение со списком отложенных путей и командой
+`docker compose restart telemt` — когда требуется; ошибка — при отказе
+Control API. Параметры со `apply.reload = "process_restart"` помечены в
+таблице подписью «нужен перезапуск».
+
+Админка не перезапускает контейнер: `tgadmin` работает с `read_only`,
+`cap_drop: ALL` и без Docker socket. Кнопка перезапуска потребует
+отдельного узкого сервиса с правом перезапускать только контейнер
+`telemt`; это отдельное решение и отдельный PR.
+
 ## Границы доверия
 
 1. **Браузер ↔ reverse-proxy** — HTTPS, HSTS, cookie `Secure`/`HttpOnly`,

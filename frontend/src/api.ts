@@ -783,6 +783,7 @@ export const api = {
       revision: string;
       changedPaths: string[];
       reloadId: number;
+      restartRequired: boolean;
       runtimeReloadRequired: boolean;
       processRestartRequired: boolean;
       deferredProcessFields: string[];
