@@ -5,7 +5,7 @@ Thanks for your interest in TeleMT Admin.
 ## Before you start
 
 - Go 1.26 or newer.
-- Node.js 24 or newer for the frontend.
+- Node.js 24.15 or newer for the frontend (jsdom 31 требует 24.15+).
 - Read [README.md](README.md), [SECURITY.md](SECURITY.md) and
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Do not open a public issue for a security problem. Use
