@@ -476,8 +476,8 @@ func (s *Store) DeleteIPHistory(ctx context.Context, user string) error {
 		"iphist:foreign:" + user + ":*",
 	} {
 		iter := s.rdb.Scan(ctx, 0, pattern, 200).Iterator()
-		for iter.Next(ctx) {
-			keys = append(keys, iter.Val())
+		for key := range iter.Vals(ctx) {
+			keys = append(keys, key)
 		}
 		if err := iter.Err(); err != nil {
 			return err
