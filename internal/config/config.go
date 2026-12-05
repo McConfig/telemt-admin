@@ -22,6 +22,8 @@ type Config struct {
 	ValkeyPassword      string
 	TelemtURL           string
 	TelemtToken         string
+	RestartURL          string
+	RestartToken        string
 	LinkMode            string
 	CookieSecure        bool
 	CollectInterval     time.Duration
@@ -70,6 +72,8 @@ func Load(getenv func(string) string) (*Config, error) {
 		ValkeyPassword: getenv("VALKEY_PASSWORD"),
 		TelemtURL:      get("TELEMT_API_URL", "http://127.0.0.1:9091"),
 		TelemtToken:    getenv("TELEMT_API_TOKEN"),
+		RestartURL:     strings.TrimSpace(getenv("TGADMIN_RESTART_URL")),
+		RestartToken:   strings.TrimSpace(getenv("TGADMIN_RESTART_TOKEN")),
 		LinkMode:       get("TELEMT_LINK_MODE", "tls"),
 		CookieSecure:   get("TGADMIN_COOKIE_SECURE", "true") != "false",
 		RiskIPsWarn:    getInt(get("TGADMIN_RISK_IPS_WARN", "3"), 3),
@@ -192,6 +196,16 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 	cfg.TOTPKey = totpKey
+
+	if (cfg.RestartURL == "") != (cfg.RestartToken == "") {
+		return nil, fmt.Errorf("TGADMIN_RESTART_URL и TGADMIN_RESTART_TOKEN задаются вместе")
+	}
+	if cfg.RestartURL != "" {
+		u, err := url.Parse(cfg.RestartURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("TGADMIN_RESTART_URL %q: нужен http(s)-адрес", cfg.RestartURL)
+		}
+	}
 
 	base := get("TGADMIN_BASE_URL", "https://tgadmin.example.com")
 	u, err := url.Parse(base)

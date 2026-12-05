@@ -114,6 +114,8 @@ export default function ProxyPanel() {
     required: false,
     fields: [],
   });
+  const [restartDialog, setRestartDialog] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [search, setSearch] = useState('');
   const [jsonEditor, setJsonEditor] = useState<JsonEditor | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -266,6 +268,29 @@ export default function ProxyPanel() {
     if (!jsonEditor || jsonEditor.error) return;
     setDraft((prev) => ({ ...prev, [jsonEditor.path]: JSON.parse(jsonEditor.text) }));
     setJsonEditor(null);
+  };
+
+  const restartProxy = async () => {
+    setRestarting(true);
+    setError('');
+    setMessage('');
+    try {
+      const out = await api.proxyRestart();
+      setRestart({ required: false, fields: [] });
+      setRestartDialog(false);
+      setReload('');
+      setMessage(
+        out.ready
+          ? 'telemt перезапущен, Control API отвечает'
+          : 'telemt перезапущен, Control API пока не отвечает',
+      );
+      await load();
+    } catch (err) {
+      setRestartDialog(false);
+      setError(err instanceof ApiError ? err.message : 'не удалось перезапустить telemt');
+    } finally {
+      setRestarting(false);
+    }
   };
 
   const validate = async () => {
@@ -442,14 +467,21 @@ export default function ProxyPanel() {
         {error && <Alert theme="danger" message={error} onClose={() => setError('')} />}
         {message && <Alert theme="success" message={message} onClose={() => setMessage('')} />}
         {restart.required && (
-          <Alert
-            theme="warning"
-            title="Сохранено, но требует перезапуска telemt"
-            message={`Процесс telemt работает со старыми значениями. Отложенные параметры: ${
-              restart.fields.length > 0 ? restart.fields.join(', ') : 'есть параметры, которым нужен перезапуск'
-            }. Перезапустите контейнер командой docker compose restart telemt.`}
-            onClose={() => setRestart({ required: false, fields: [] })}
-          />
+          <>
+            <Alert
+              theme="warning"
+              title="Сохранено, но требует перезапуска telemt"
+              message={`Процесс telemt работает со старыми значениями. Отложенные параметры: ${
+                restart.fields.length > 0 ? restart.fields.join(', ') : 'есть параметры, которым нужен перезапуск'
+              }. Перезапустите контейнер кнопкой ниже или командой docker compose restart telemt.`}
+              onClose={() => setRestart({ required: false, fields: [] })}
+            />
+            <div className="row">
+              <Button view="action" onClick={() => setRestartDialog(true)}>
+                Перезапустить telemt
+              </Button>
+            </div>
+          </>
         )}
         {reload && <Text className="muted">{reload}</Text>}
         <TextInput
@@ -588,6 +620,23 @@ export default function ProxyPanel() {
           textButtonApply="Применить"
           textButtonCancel="Отмена"
           propsButtonApply={{ disabled: Boolean(jsonEditor?.error) }}
+        />
+      </Dialog>
+
+      <Dialog open={restartDialog} onOpenChange={setRestartDialog}>
+        <Dialog.Header caption="Перезапустить telemt?" />
+        <Dialog.Body>
+          <Text>
+            Активные подключения через прокси прервутся на несколько секунд. После перезапуска
+            применятся отложенные параметры.
+          </Text>
+        </Dialog.Body>
+        <Dialog.Footer
+          onClickButtonCancel={() => setRestartDialog(false)}
+          onClickButtonApply={() => void restartProxy()}
+          textButtonApply="Перезапустить"
+          textButtonCancel="Отмена"
+          propsButtonApply={{ loading: restarting, view: 'outlined-danger' }}
         />
       </Dialog>
     </Card>

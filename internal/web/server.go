@@ -13,6 +13,7 @@ import (
 
 	"github.com/McConfig/telemt-admin/internal/config"
 	"github.com/McConfig/telemt-admin/internal/configx"
+	"github.com/McConfig/telemt-admin/internal/restart"
 	"github.com/McConfig/telemt-admin/internal/settings"
 	"github.com/McConfig/telemt-admin/internal/store"
 	"github.com/McConfig/telemt-admin/internal/telemt"
@@ -28,6 +29,7 @@ type Server struct {
 	cfg       *config.Config
 	store     *store.Store
 	telemt    *telemt.Client
+	restart   *restart.Client
 	passkeys  *webauthn.Service
 	settings  *settings.Service
 	configx   *configx.Service
@@ -68,6 +70,7 @@ func New(cfg *config.Config, st *store.Store, tc *telemt.Client, metrics http.Ha
 	settingsSvc := settings.New(cfg, st)
 	s := &Server{
 		cfg: cfg, store: st, telemt: tc, passkeys: passkeySvc, settings: settingsSvc,
+		restart: restart.NewClient(cfg.RestartURL, cfg.RestartToken, 20*time.Second),
 		configx: configx.New(st, settingsSvc, tc, time.Now),
 		now:     time.Now, startedAt: time.Now(),
 		configRates: map[string]*rateWindow{},
@@ -179,6 +182,7 @@ func New(cfg *config.Config, st *store.Store, tc *telemt.Client, metrics http.Ha
 				r.Get("/proxy/config", s.apiProxyConfig)
 				r.Post("/proxy/validate", s.apiProxyValidate)
 				r.Post("/proxy/apply", s.apiProxyApply)
+				r.Post("/proxy/restart", s.apiProxyRestart)
 				r.Get("/proxy/reload/{id}", s.apiProxyReload)
 			})
 		})

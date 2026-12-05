@@ -277,6 +277,8 @@ curl -fsS http://127.0.0.1:8090/healthz
 | `TELEMT_API_URL` | `http://127.0.0.1:9091` | Control API telemt |
 | `TELEMT_API_TOKEN` | пусто | значение заголовка авторизации, если включён в telemt |
 | `TELEMT_LINK_MODE` | `tls` | какие ссылки показывать: `tls`, `secure`, `classic` |
+| `TGADMIN_RESTART_URL` | пусто | внутренний адрес сервиса `telemt-restart`, например `http://telemt-restart:8091`; пусто выключает кнопку перезапуска |
+| `TGADMIN_RESTART_TOKEN` | пусто | Bearer-токен сервиса `telemt-restart`, не короче 16 символов; задаётся вместе с URL |
 
 Пороги риска, TTL сессий, режим ссылок, интервал сбора и retention,
 расписание вебхуков и бэкапов, а также глобальное расписание автосброса
@@ -302,6 +304,91 @@ whitelist = ["127.0.0.1/32", "172.16.0.0/12"]
 
 ```bash
 curl -fsS http://192.0.2.10:9091/v1/capabilities | head -c 200
+```
+
+### Перезапуск telemt из панели
+
+Часть параметров telemt (`apply.reload = "process_restart"`) записывается
+в конфиг, но применяется только после перезапуска процесса. Панель в
+этом случае показывает предупреждение и кнопку «Перезапустить telemt».
+Кнопка работает через отдельный узкий сервис `telemt-restart`.
+
+`tgadmin` по-прежнему работает с `read_only`, `cap_drop: ALL` и без
+Docker socket. Сокет монтируется только в `telemt-restart`. Сервис
+принимает один запрос `POST /restart` с Bearer-токеном и вызывает Docker
+API ровно для одного контейнера, имя которого задано в `RESTART_TARGET`.
+Токен проверяется за постоянное время, частота перезапусков ограничена
+тремя в минуту.
+
+Порядок настройки:
+
+1. Сгенерируйте токен:
+
+   ```bash
+   openssl rand -hex 24
+   ```
+
+2. Запишите в `deploy/.env` два значения — токен из шага 1 и внутренний
+   адрес сервиса:
+
+   ```
+   TGADMIN_RESTART_URL=http://telemt-restart:8091
+   TGADMIN_RESTART_TOKEN=<токен из шага 1>
+   ```
+
+3. Узнайте GID группы `docker` на хосте и запишите его в `deploy/.env`:
+
+   ```bash
+   getent group docker | cut -d: -f3
+   ```
+
+   Пример результата: `999`. Тогда в `.env`:
+
+   ```
+   DOCKER_GID=999
+   ```
+
+   На Docker Desktop и в rootless-режиме группы `docker` может не быть:
+   тогда `group_add` не нужен, а доступ к сокету настраивается средствами
+   самого Docker.
+
+4. Убедитесь, что образ содержит `/telemt-restart` — это релизы 2.3.0 и
+   новее. Тег образа задан в `deploy/docker-compose.yml` для сервисов
+   `tgadmin` и `telemt-restart`; обновите его на актуальный.
+
+5. Запустите сервис перезапуска вместе с остальными (профиль `restart`):
+
+   ```bash
+   cd deploy
+   docker compose --profile restart up -d
+   ```
+
+6. Проверьте, что сервис работает:
+
+   ```bash
+   cd deploy
+   docker compose --profile restart ps telemt-restart
+   docker compose --profile restart logs --tail 20 telemt-restart
+   ```
+
+   Ожидается статус `running` и строка «сервис перезапуска слушает» с
+   именем контейнера `telemt`.
+
+7. Откройте панель прокси, измените параметр с пометкой «нужен
+   перезапуск» и нажмите «Применить». Появится предупреждение и кнопка
+   «Перезапустить telemt». После подтверждения панель сообщит, отвечает
+   ли Control API.
+
+Если `TGADMIN_RESTART_URL` и `TGADMIN_RESTART_TOKEN` пустые, сервис
+перезапуска можно не запускать: API вернёт `503`, а панель покажет
+ошибку. Оба значения задаются только вместе, иначе `tgadmin` не
+стартует.
+
+Остановить сервис перезапуска:
+
+```bash
+cd deploy
+docker compose --profile restart stop telemt-restart
 ```
 
 ### Ссылки

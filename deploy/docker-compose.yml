@@ -37,6 +37,31 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "2" }
 
+  telemt-restart:
+    image: ghcr.io/mcconfig/telemt-admin:v2.2.0
+    restart: unless-stopped
+    entrypoint: ["/telemt-restart"]
+    # Сервис нужен только для кнопки перезапуска. Включается отдельно:
+    #   docker compose --profile restart up -d
+    # Образ должен содержать /telemt-restart (релиз 2.3.0 и новее).
+    profiles: ["restart"]
+    environment:
+      RESTART_TARGET: telemt
+      RESTART_TOKEN: ${TGADMIN_RESTART_TOKEN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Доступ к docker.sock даёт основная группа сокета на хосте.
+    group_add: ["${DOCKER_GID:-999}"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    # В образе HEALTHCHECK от tgadmin; для этого контейнера он неприменим.
+    healthcheck:
+      disable: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
+
   valkey:
     image: valkey/valkey:8
     restart: unless-stopped

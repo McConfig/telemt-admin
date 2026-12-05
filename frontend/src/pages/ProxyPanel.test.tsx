@@ -33,6 +33,19 @@ const schema = {
   ],
 };
 
+const schemaWithRestart = {
+  version: 1,
+  fields: [
+    ...schema.fields,
+    {
+      path: 'logging.path',
+      value: { type: 'string' },
+      api: { config_read: true, config_write: true },
+      apply: { watcher: 'unsupported', reload: 'process_restart', effect: 'after_process_restart' },
+    },
+  ],
+};
+
 describe('ProxyPanel', () => {
   it('правит вложенный путь и применяет патч', async () => {
     stubFetch({
@@ -61,18 +74,6 @@ describe('ProxyPanel', () => {
   });
 
   it('показывает, что изменения ждут перезапуска telemt', async () => {
-    const schemaWithRestart = {
-      version: 1,
-      fields: [
-        ...schema.fields,
-        {
-          path: 'logging.path',
-          value: { type: 'string' },
-          api: { config_read: true, config_write: true },
-          apply: { watcher: 'unsupported', reload: 'process_restart', effect: 'after_process_restart' },
-        },
-      ],
-    };
     stubFetch({
       '/api/proxy/schema': schemaWithRestart,
       '/api/proxy/config': {
@@ -100,6 +101,40 @@ describe('ProxyPanel', () => {
     expect(await screen.findByText('Сохранено, но требует перезапуска telemt')).toBeInTheDocument();
     expect(screen.getByText(/censorship\.tls_domain/)).toBeInTheDocument();
     expect(screen.queryByText(/Применено, ревизия/)).not.toBeInTheDocument();
+  });
+
+  it('перезапускает telemt из предупреждения', async () => {
+    stubFetch({
+      '/api/proxy/schema': schemaWithRestart,
+      '/api/proxy/config': {
+        revision: 'rev1',
+        config: { general: { links: { public_host: 'old.example' } }, logging: { path: '/var/log/telemt.log' } },
+      },
+      '/api/proxy/validate': { ok: true, changedPaths: [] },
+      '/api/proxy/apply': {
+        revision: 'rev2',
+        changedPaths: ['censorship.tls_domain'],
+        reloadId: 0,
+        restartRequired: true,
+        runtimeReloadRequired: false,
+        processRestartRequired: true,
+        deferredProcessFields: ['censorship.tls_domain'],
+      },
+      '/api/proxy/restart': { restarted: true, ready: true },
+    });
+    renderUI(<ProxyPanel />);
+    const input = await screen.findByLabelText('general.links.public_host');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'new.example');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Подтвердить опасные изменения' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    await screen.findByText('Сохранено, но требует перезапуска telemt');
+    await userEvent.click(screen.getByRole('button', { name: 'Перезапустить telemt' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Перезапустить' }));
+    await waitFor(() => expect(calls('POST', '/api/proxy/restart')).toHaveLength(1));
+    expect(await screen.findByText('telemt перезапущен, Control API отвечает')).toBeInTheDocument();
+    expect(screen.queryByText('Сохранено, но требует перезапуска telemt')).not.toBeInTheDocument();
   });
 
   it('не требует перезапуска процесса при generation reload', async () => {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/McConfig/telemt-admin/internal/restart"
 	"github.com/McConfig/telemt-admin/internal/store"
 	"github.com/McConfig/telemt-admin/internal/telemt"
 )
@@ -199,6 +200,53 @@ func TestProxyValidateEmptyPatch(t *testing.T) {
 	s, tok, csrf := coverageServer(t)
 	rr := call(t, s, "POST", "/api/proxy/validate", `{"patch":{}}`, tok, csrf)
 	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyRestartUnavailable(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	s.restart = restart.NewClient("", "", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyRestartSucceeds(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/restart" {
+			hits++
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	s.restart = restart.NewClient(srv.URL, "0123456789abcdef", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+	if hits != 1 {
+		t.Fatalf("сервис перезапуска вызван %d раз", hits)
+	}
+	if !strings.Contains(rr.Body.String(), `"ready":true`) {
+		t.Fatalf("нет признака готовности: %s", rr.Body.String())
+	}
+}
+
+func TestProxyRestartServiceFailure(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	s.restart = restart.NewClient(srv.URL, "0123456789abcdef", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
+	if rr.Code != http.StatusBadGateway {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
 	}
 }
