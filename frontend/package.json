@@ -27,7 +27,7 @@
     "@tanstack/react-virtual": "^3.14.32",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.6.0",
+    "react-router-dom": "^7.18.7",
     "react-virtualized-auto-sizer": "^1.0.26",
     "react-window": "^1.8.11"
   },
