@@ -18,7 +18,7 @@
     "@bem-react/classname": "^1.8.0",
     "@gravity-ui/date-components": "^5.0.0",
     "@gravity-ui/date-utils": "^2.7.3",
-    "@gravity-ui/icons": "^2.24.0",
+    "@gravity-ui/icons": "^2.24.1",
     "@gravity-ui/navigation": "^8.0.4",
     "@gravity-ui/table": "^2.0.1",
     "@gravity-ui/uikit": "^8.3.0",
