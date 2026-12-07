@@ -24,7 +24,7 @@
     "@gravity-ui/uikit": "^8.3.0",
     "@hello-pangea/dnd": "^18.0.1",
     "@simplewebauthn/browser": "^14.0.0",
-    "@tanstack/react-virtual": "^3.13.6",
+    "@tanstack/react-virtual": "^3.14.32",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",
