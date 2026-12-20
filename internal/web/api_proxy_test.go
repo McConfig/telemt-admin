@@ -1,15 +1,41 @@
 package web
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/McConfig/telemt-admin/internal/restart"
 	"github.com/McConfig/telemt-admin/internal/store"
 	"github.com/McConfig/telemt-admin/internal/telemt"
 )
+
+func restartSocket(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	// Путь unix-сокета ограничен ~104 байтами, поэтому каталог в /tmp.
+	dir, err := os.MkdirTemp("/tmp", "telemt-web-restart-")
+	if err != nil {
+		t.Fatalf("temp dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "restart.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("unix listen: %v", err)
+	}
+	server := &http.Server{Handler: handler}
+	go func() { _ = server.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		_ = os.Remove(path)
+	})
+	return "unix://" + path
+}
 
 func TestProxyConfigRequiresSession(t *testing.T) {
 	s, _, _ := coverageServer(t)
@@ -200,5 +226,76 @@ func TestProxyValidateEmptyPatch(t *testing.T) {
 	rr := call(t, s, "POST", "/api/proxy/validate", `{"patch":{}}`, tok, csrf)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyRestartUnavailable(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	s.restart = restart.NewClient("", "", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyRestartSucceeds(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	var hits int
+	addr := restartSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/restart" {
+			hits++
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	s.restart = restart.NewClient(addr, "0123456789abcdef", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+	if hits != 1 {
+		t.Fatalf("сервис перезапуска вызван %d раз", hits)
+	}
+	if !strings.Contains(rr.Body.String(), `"ready":true`) {
+		t.Fatalf("нет признака готовности: %s", rr.Body.String())
+	}
+}
+
+func TestProxyRestartServiceFailure(t *testing.T) {
+	s, tok, csrf := coverageServer(t)
+	addr := restartSocket(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	s.restart = restart.NewClient(addr, "0123456789abcdef", time.Second)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
+	if rr.Code != http.StatusBadGateway {
+		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyRestartForbiddenRoles(t *testing.T) {
+	s, _, _ := coverageServer(t)
+	var hits int
+	addr := restartSocket(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	s.restart = restart.NewClient(addr, "0123456789abcdef", time.Second)
+
+	viewer, viewerCSRF := seedSession(t, s, store.RoleViewer)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", viewer, viewerCSRF)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("viewer: %d %s", rr.Code, rr.Body.String())
+	}
+
+	svcTok := seedServiceToken(t, s, store.ScopeAdmin)
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, bearerRequest("POST", "/api/proxy/restart", svcTok, ""))
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("сервисный токен: %d %s", rr.Code, rr.Body.String())
+	}
+	if hits != 0 {
+		t.Fatalf("сервис перезапуска вызван %d раз", hits)
 	}
 }
