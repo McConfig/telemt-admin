@@ -201,9 +201,19 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("TGADMIN_RESTART_URL и TGADMIN_RESTART_TOKEN задаются вместе")
 	}
 	if cfg.RestartURL != "" {
-		u, err := url.Parse(cfg.RestartURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("TGADMIN_RESTART_URL %q: нужен http(s)-адрес", cfg.RestartURL)
+		switch {
+		case strings.HasPrefix(cfg.RestartURL, "unix://"):
+			socket := strings.TrimPrefix(cfg.RestartURL, "unix://")
+			if !strings.HasPrefix(socket, "/") || strings.ContainsAny(socket, "?#") {
+				return nil, fmt.Errorf("TGADMIN_RESTART_URL %q: нужен абсолютный путь к unix-сокету", cfg.RestartURL)
+			}
+		case strings.HasPrefix(cfg.RestartURL, "https://"):
+			u, err := url.Parse(cfg.RestartURL)
+			if err != nil || u.Scheme != "https" || u.Host == "" {
+				return nil, fmt.Errorf("TGADMIN_RESTART_URL %q: нужен https- или unix:// адрес", cfg.RestartURL)
+			}
+		default:
+			return nil, fmt.Errorf("TGADMIN_RESTART_URL %q: нужен https- или unix:// адрес", cfg.RestartURL)
 		}
 	}
 

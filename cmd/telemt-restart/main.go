@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -25,7 +27,7 @@ func main() {
 	token := strings.TrimSpace(os.Getenv("RESTART_TOKEN"))
 	container := getenv("RESTART_TARGET", "telemt")
 	socket := getenv("RESTART_DOCKER_SOCKET", "/var/run/docker.sock")
-	listen := getenv("RESTART_LISTEN", ":8091")
+	listen := getenv("RESTART_LISTEN", "unix:///run/telemt-restart/restart.sock")
 
 	service, err := restart.NewServer(token, container, socket)
 	if err != nil {
@@ -33,8 +35,44 @@ func main() {
 		os.Exit(1)
 	}
 
+	if !strings.HasPrefix(listen, "unix://") {
+		slog.Error("RESTART_LISTEN: нужен unix:// адрес, открытый HTTP не используется")
+		os.Exit(1)
+	}
+	socketPath := strings.TrimPrefix(listen, "unix://")
+	if !filepath.IsAbs(socketPath) {
+		slog.Error("RESTART_LISTEN: путь к unix-сокету должен быть абсолютным", "addr", listen)
+		os.Exit(1)
+	}
+	if err := os.MkdirAll(filepath.Dir(socketPath), 0o750); err != nil {
+		slog.Error("не удалось создать каталог unix-сокета", "err", err)
+		os.Exit(1)
+	}
+	if info, err := os.Lstat(socketPath); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			slog.Error("RESTART_LISTEN: путь занят не сокетом", "path", socketPath)
+			os.Exit(1)
+		}
+		if err := os.Remove(socketPath); err != nil {
+			slog.Error("не удалось удалить старый unix-сокет", "err", err)
+			os.Exit(1)
+		}
+	} else if !os.IsNotExist(err) {
+		slog.Error("не удалось проверить unix-сокет", "err", err)
+		os.Exit(1)
+	}
+
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		slog.Error("не удалось открыть unix-сокет", "err", err)
+		os.Exit(1)
+	}
+	defer func() {
+		_ = listener.Close()
+		_ = os.Remove(socketPath)
+	}()
+
 	server := &http.Server{
-		Addr:              listen,
 		Handler:           service.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -47,7 +85,7 @@ func main() {
 
 	go func() {
 		slog.Info("сервис перезапуска слушает", "addr", listen, "container", container)
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("HTTP-сервер остановился", "err", err)
 			stop()
 		}

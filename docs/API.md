@@ -623,12 +623,17 @@ Control API:
 }
 ```
 
-`ready` — ответил ли Control API после перезапуска за 10 секунд.
-Эндпоинт доступен только роли `admin`, требует CSRF-заголовок и не чаще
-трёх раз в минуту. Если `TGADMIN_RESTART_URL` и `TGADMIN_RESTART_TOKEN`
-не заданы, возвращается `503` с кодом `restart_unavailable`. Ошибка
-сервиса перезапуска — `502` с кодом `restart_failed`. Docker socket
-панели недоступен: его использует только `telemt-restart`.
+`ready` — ответил ли Control API после перезапуска за 10 секунд; на
+проверку готовности отводится отдельный срок 10 секунд. Эндпоинт
+доступен только роли `admin`, требует CSRF-заголовок и не чаще трёх раз
+в минуту; для viewer и сервисных токенов возвращается `403`, а сервис
+перезапуска не вызывается. Если `TGADMIN_RESTART_URL` и
+`TGADMIN_RESTART_TOKEN` не заданы, возвращается `503` с кодом
+`restart_unavailable`. Ошибка сервиса перезапуска — `502` с кодом
+`restart_failed`. Docker socket панели недоступен: его использует только
+`telemt-restart`. Токен передаётся по unix-сокету
+`unix:///run/telemt-restart/restart.sock` или по `https://`; открытый
+`http://` отклоняется при загрузке конфигурации и клиентом.
 
 Экспорт отдаёт `application/yaml` с `Content-Disposition: attachment` и
 `Cache-Control: no-store`. Блоки: `settings`, `limitTemplates`, `proxy`,

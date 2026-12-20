@@ -277,7 +277,7 @@ curl -fsS http://127.0.0.1:8090/healthz
 | `TELEMT_API_URL` | `http://127.0.0.1:9091` | Control API telemt |
 | `TELEMT_API_TOKEN` | пусто | значение заголовка авторизации, если включён в telemt |
 | `TELEMT_LINK_MODE` | `tls` | какие ссылки показывать: `tls`, `secure`, `classic` |
-| `TGADMIN_RESTART_URL` | пусто | внутренний адрес сервиса `telemt-restart`, например `http://telemt-restart:8091`; пусто выключает кнопку перезапуска |
+| `TGADMIN_RESTART_URL` | пусто | адрес сервиса `telemt-restart`: `unix:///run/telemt-restart/restart.sock` или `https://...`; открытый `http://` запрещён; пусто выключает кнопку перезапуска |
 | `TGADMIN_RESTART_TOKEN` | пусто | Bearer-токен сервиса `telemt-restart`, не короче 16 символов; задаётся вместе с URL |
 
 Пороги риска, TTL сессий, режим ссылок, интервал сбора и retention,
@@ -320,6 +320,15 @@ API ровно для одного контейнера, имя которого
 Токен проверяется за постоянное время, частота перезапусков ограничена
 тремя в минуту.
 
+Bearer-токен передаётся только по защищённому каналу: по умолчанию это
+unix-сокет `/run/telemt-restart/restart.sock` в общем volume `restart-run`,
+который монтируется в `tgadmin` и `telemt-restart`. Открытый HTTP
+запрещён: `tgadmin` не стартует с `http://`-адресом и не отправляет токен
+по незашифрованному соединению. Допускается также `https://`-адрес с
+проверяемым сертификатом, но в штатном `deploy/docker-compose.yml`
+используется unix-сокет. Клиент не следует перенаправлениям, чтобы не
+передать заголовок `Authorization` на другой адрес.
+
 Порядок настройки:
 
 1. Сгенерируйте токен:
@@ -328,11 +337,11 @@ API ровно для одного контейнера, имя которого
    openssl rand -hex 24
    ```
 
-2. Запишите в `deploy/.env` два значения — токен из шага 1 и внутренний
-   адрес сервиса:
+2. Запишите в `deploy/.env` два значения — токен из шага 1 и адрес
+   unix-сокета:
 
    ```
-   TGADMIN_RESTART_URL=http://telemt-restart:8091
+   TGADMIN_RESTART_URL=unix:///run/telemt-restart/restart.sock
    TGADMIN_RESTART_TOKEN=<токен из шага 1>
    ```
 
@@ -352,18 +361,25 @@ API ровно для одного контейнера, имя которого
    тогда `group_add` не нужен, а доступ к сокету настраивается средствами
    самого Docker.
 
-4. Убедитесь, что образ содержит `/telemt-restart` — это релизы 2.3.0 и
-   новее. Тег образа задан в `deploy/docker-compose.yml` для сервисов
-   `tgadmin` и `telemt-restart`; обновите его на актуальный.
+4. Убедитесь, что образ содержит `/telemt-restart` и каталог
+   `/run/telemt-restart`, принадлежащий пользователю `nonroot` — это
+   релизы 2.3.0 и новее. Тег образа задан в `deploy/docker-compose.yml`
+   для сервисов `tgadmin` и `telemt-restart`; обновите его на актуальный.
 
-5. Запустите сервис перезапуска вместе с остальными (профиль `restart`):
+5. Проверьте, что в `deploy/docker-compose.yml` у сервиса `telemt` задано
+   `container_name: telemt`, а volume `restart-run` смонтирован в
+   `/run/telemt-restart` в обоих сервисах `tgadmin` и `telemt-restart`.
+   Без `container_name` Docker назовёт контейнер с префиксом проекта, и
+   перезапуск по имени `telemt` не найдёт его.
+
+6. Запустите сервис перезапуска вместе с остальными (профиль `restart`):
 
    ```bash
    cd deploy
    docker compose --profile restart up -d
    ```
 
-6. Проверьте, что сервис работает:
+7. Проверьте, что сервис работает:
 
    ```bash
    cd deploy
@@ -372,9 +388,20 @@ API ровно для одного контейнера, имя которого
    ```
 
    Ожидается статус `running` и строка «сервис перезапуска слушает» с
-   именем контейнера `telemt`.
+   адресом `unix:///run/telemt-restart/restart.sock` и именем контейнера
+   `telemt`.
 
-7. Откройте панель прокси, измените параметр с пометкой «нужен
+8. Проверьте, что сокет появился в общем volume:
+
+   ```bash
+   cd deploy
+   docker compose --profile restart exec tgadmin ls -l /run/telemt-restart/restart.sock
+   ```
+
+   Ожидается файл типа `srw-------` или `srwx------` с владельцем
+   `nonroot`.
+
+9. Откройте панель прокси, измените параметр с пометкой «нужен
    перезапуск» и нажмите «Применить». Появится предупреждение и кнопка
    «Перезапустить telemt». После подтверждения панель сообщит, отвечает
    ли Control API.

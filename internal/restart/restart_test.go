@@ -121,12 +121,11 @@ func TestNewServerValidates(t *testing.T) {
 
 func TestClientRestart(t *testing.T) {
 	var auth, path string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	socket := dockerSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth, path = r.Header.Get("Authorization"), r.URL.Path
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
-	client := NewClient(srv.URL, "0123456789abcdef", time.Second)
+	client := NewClient("unix://"+socket, "0123456789abcdef", time.Second)
 	if !client.Enabled() {
 		t.Fatal("клиент не включён")
 	}
@@ -142,12 +141,35 @@ func TestClientErrors(t *testing.T) {
 	if err := NewClient("", "", time.Second).Restart(context.Background()); err == nil {
 		t.Fatal("выключенный клиент не вернул ошибку")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	if err := NewClient("http://telemt-restart:8091", "0123456789abcdef", time.Second).Restart(context.Background()); err == nil {
+		t.Fatal("клиент отправил токен по открытому HTTP")
+	}
+	if err := NewClient("unix://relative.sock", "0123456789abcdef", time.Second).Restart(context.Background()); err == nil {
+		t.Fatal("клиент принял относительный путь к unix-сокету")
+	}
+	socket := dockerSocket(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte("нет"))
 	}))
-	defer srv.Close()
-	if err := NewClient(srv.URL, "0123456789abcdef", time.Second).Restart(context.Background()); err == nil {
+	if err := NewClient("unix://"+socket, "0123456789abcdef", time.Second).Restart(context.Background()); err == nil {
 		t.Fatal("ошибка сервиса не вернулась")
+	}
+}
+
+func TestClientDoesNotFollowRedirect(t *testing.T) {
+	var otherHits int
+	socket := dockerSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/restart" {
+			http.Redirect(w, r, "/other", http.StatusFound)
+			return
+		}
+		otherHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	if err := NewClient("unix://"+socket, "0123456789abcdef", time.Second).Restart(context.Background()); err == nil {
+		t.Fatal("перенаправление не отклонено")
+	}
+	if otherHits != 0 {
+		t.Fatalf("клиент перешёл по перенаправлению %d раз", otherHits)
 	}
 }

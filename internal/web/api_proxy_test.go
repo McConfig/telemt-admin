@@ -1,8 +1,11 @@
 package web
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +14,28 @@ import (
 	"github.com/McConfig/telemt-admin/internal/store"
 	"github.com/McConfig/telemt-admin/internal/telemt"
 )
+
+func restartSocket(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	// Путь unix-сокета ограничен ~104 байтами, поэтому каталог в /tmp.
+	dir, err := os.MkdirTemp("/tmp", "telemt-web-restart-")
+	if err != nil {
+		t.Fatalf("temp dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "restart.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("unix listen: %v", err)
+	}
+	server := &http.Server{Handler: handler}
+	go func() { _ = server.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		_ = os.Remove(path)
+	})
+	return "unix://" + path
+}
 
 func TestProxyConfigRequiresSession(t *testing.T) {
 	s, _, _ := coverageServer(t)
@@ -216,7 +241,7 @@ func TestProxyRestartUnavailable(t *testing.T) {
 func TestProxyRestartSucceeds(t *testing.T) {
 	s, tok, csrf := coverageServer(t)
 	var hits int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	addr := restartSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/restart" {
 			hits++
 			w.WriteHeader(http.StatusNoContent)
@@ -224,8 +249,7 @@ func TestProxyRestartSucceeds(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
-	defer srv.Close()
-	s.restart = restart.NewClient(srv.URL, "0123456789abcdef", time.Second)
+	s.restart = restart.NewClient(addr, "0123456789abcdef", time.Second)
 	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
@@ -240,13 +264,38 @@ func TestProxyRestartSucceeds(t *testing.T) {
 
 func TestProxyRestartServiceFailure(t *testing.T) {
 	s, tok, csrf := coverageServer(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	addr := restartSocket(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
-	defer srv.Close()
-	s.restart = restart.NewClient(srv.URL, "0123456789abcdef", time.Second)
+	s.restart = restart.NewClient(addr, "0123456789abcdef", time.Second)
 	rr := call(t, s, "POST", "/api/proxy/restart", "", tok, csrf)
 	if rr.Code != http.StatusBadGateway {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestProxyRestartForbiddenRoles(t *testing.T) {
+	s, _, _ := coverageServer(t)
+	var hits int
+	addr := restartSocket(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	s.restart = restart.NewClient(addr, "0123456789abcdef", time.Second)
+
+	viewer, viewerCSRF := seedSession(t, s, store.RoleViewer)
+	rr := call(t, s, "POST", "/api/proxy/restart", "", viewer, viewerCSRF)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("viewer: %d %s", rr.Code, rr.Body.String())
+	}
+
+	svcTok := seedServiceToken(t, s, store.ScopeAdmin)
+	rr = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, bearerRequest("POST", "/api/proxy/restart", svcTok, ""))
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("сервисный токен: %d %s", rr.Code, rr.Body.String())
+	}
+	if hits != 0 {
+		t.Fatalf("сервис перезапуска вызван %d раз", hits)
 	}
 }

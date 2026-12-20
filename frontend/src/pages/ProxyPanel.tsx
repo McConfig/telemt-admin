@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Alert,
   Button,
@@ -119,14 +119,15 @@ export default function ProxyPanel() {
   const [search, setSearch] = useState('');
   const [jsonEditor, setJsonEditor] = useState<JsonEditor | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const applySeq = useRef(0);
   const { locale } = useLocale();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepDraft = false) => {
     try {
       const [nextSchema, nextConfig] = await Promise.all([api.proxySchema(), api.proxyConfig()]);
       setSchema(nextSchema);
       setConfig(nextConfig);
-      setDraft({});
+      if (!keepDraft) setDraft({});
       setError('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'не удалось загрузить конфигурацию прокси');
@@ -271,12 +272,15 @@ export default function ProxyPanel() {
   };
 
   const restartProxy = async () => {
+    const seqAtStart = applySeq.current;
     setRestarting(true);
     setError('');
     setMessage('');
     try {
       const out = await api.proxyRestart();
-      setRestart({ required: false, fields: [] });
+      // Не сбрасываем предупреждение, если за время перезапуска применили
+      // новое изменение, которому тоже нужен перезапуск процесса.
+      if (applySeq.current === seqAtStart) setRestart({ required: false, fields: [] });
       setRestartDialog(false);
       setReload('');
       setMessage(
@@ -284,7 +288,7 @@ export default function ProxyPanel() {
           ? 'telemt перезапущен, Control API отвечает'
           : 'telemt перезапущен, Control API пока не отвечает',
       );
-      await load();
+      await load(true);
     } catch (err) {
       setRestartDialog(false);
       setError(err instanceof ApiError ? err.message : 'не удалось перезапустить telemt');
@@ -318,6 +322,7 @@ export default function ProxyPanel() {
       const processRestart = Boolean(
         out.processRestartRequired || (out.restartRequired && !out.runtimeReloadRequired),
       );
+      applySeq.current += 1;
       setRestart({
         required: processRestart,
         fields: processRestart ? (out.deferredProcessFields ?? []) : [],
@@ -623,7 +628,11 @@ export default function ProxyPanel() {
         />
       </Dialog>
 
-      <Dialog open={restartDialog} onOpenChange={setRestartDialog}>
+      <Dialog
+        open={restartDialog}
+        onOpenChange={setRestartDialog}
+        aria-label="Перезапустить telemt?"
+      >
         <Dialog.Header caption="Перезапустить telemt?" />
         <Dialog.Body>
           <Text>

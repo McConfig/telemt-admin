@@ -153,21 +153,22 @@ func (s *Server) apiProxyRestart(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, "proxy.restart", "telemt", "ok")
 
 	ready := false
-	deadline := time.Now().Add(10 * time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer readyCancel()
 	for {
-		if err := s.telemt.Ready(ctx); err == nil {
+		if err := s.telemt.Ready(readyCtx); err == nil && readyCtx.Err() == nil {
 			ready = true
 			break
 		}
-		if time.Now().After(deadline) {
+		if readyCtx.Err() != nil {
 			break
 		}
 		select {
-		case <-ctx.Done():
+		case <-readyCtx.Done():
 			ready = false
 		case <-time.After(500 * time.Millisecond):
 		}
-		if ctx.Err() != nil {
+		if readyCtx.Err() != nil {
 			break
 		}
 	}

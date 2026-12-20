@@ -3,6 +3,7 @@ name: telemt-admin
 services:
   telemt:
     image: ghcr.io/telemt/telemt:3.5.17
+    container_name: telemt
     restart: unless-stopped
     command: ["/etc/telemt/config.toml"]
     # Образ работает от nonroot; каталог конфига принадлежит пользователю
@@ -28,6 +29,7 @@ services:
     volumes:
       - ./geoip:/opt/geoip:ro
       - ./backup-config:/opt/telemt-admin/backup
+      - restart-run:/run/telemt-restart
     ports: ["8090:8090"]
     read_only: true
     tmpfs: ["/tmp"]
@@ -46,10 +48,12 @@ services:
     # Образ должен содержать /telemt-restart (релиз 2.3.0 и новее).
     profiles: ["restart"]
     environment:
+      RESTART_LISTEN: unix:///run/telemt-restart/restart.sock
       RESTART_TARGET: telemt
       RESTART_TOKEN: ${TGADMIN_RESTART_TOKEN:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - restart-run:/run/telemt-restart
     # Доступ к docker.sock даёт основная группа сокета на хосте.
     group_add: ["${DOCKER_GID:-999}"]
     read_only: true
@@ -73,3 +77,4 @@ services:
 
 volumes:
   valkey_data: {}
+  restart-run: {}
