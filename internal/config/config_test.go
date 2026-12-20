@@ -136,3 +136,38 @@ func TestSecurityDefaults(t *testing.T) {
 		t.Fatal("ожидалась ошибка уровня логов")
 	}
 }
+
+func TestLoadRestartSettings(t *testing.T) {
+	for _, address := range []string{
+		"unix:///run/telemt-restart/restart.sock",
+		"https://telemt-restart.example:8091",
+	} {
+		cfg, err := Load(env(map[string]string{
+			"TGADMIN_RESTART_URL":   address,
+			"TGADMIN_RESTART_TOKEN": "0123456789abcdef",
+		}))
+		if err != nil {
+			t.Fatalf("Load %q: %v", address, err)
+		}
+		if cfg.RestartURL != address || cfg.RestartToken != "0123456789abcdef" {
+			t.Fatalf("%q %q", cfg.RestartURL, cfg.RestartToken)
+		}
+	}
+}
+
+func TestLoadRestartValidation(t *testing.T) {
+	cases := []map[string]string{
+		{"TGADMIN_RESTART_URL": "unix:///run/telemt-restart/restart.sock"},
+		{"TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "http://telemt-restart:8091", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "unix://relative.sock", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "unix:///run/restart.sock?x=1", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "ftp://telemt-restart:8091", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+		{"TGADMIN_RESTART_URL": "not a url", "TGADMIN_RESTART_TOKEN": "0123456789abcdef"},
+	}
+	for _, values := range cases {
+		if _, err := Load(env(values)); err == nil {
+			t.Fatalf("конфигурация %v принята", values)
+		}
+	}
+}
