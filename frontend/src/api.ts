@@ -788,6 +788,8 @@ export const api = {
       processRestartRequired: boolean;
       deferredProcessFields: string[];
     }>('POST', '/api/proxy/apply', { patch, confirm }),
+  proxyRestart: () =>
+    request<{ restarted: boolean; ready: boolean }>('POST', '/api/proxy/restart'),
   proxyReload: (id: number) =>
     request<{ reload_id: number; state: string; phase?: string }>('GET', `/api/proxy/reload/${id}`),
   webhookTest: () =>

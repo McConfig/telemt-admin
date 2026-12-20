@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Alert,
   Button,
@@ -114,17 +114,20 @@ export default function ProxyPanel() {
     required: false,
     fields: [],
   });
+  const [restartDialog, setRestartDialog] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [search, setSearch] = useState('');
   const [jsonEditor, setJsonEditor] = useState<JsonEditor | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const applySeq = useRef(0);
   const { locale } = useLocale();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepDraft = false) => {
     try {
       const [nextSchema, nextConfig] = await Promise.all([api.proxySchema(), api.proxyConfig()]);
       setSchema(nextSchema);
       setConfig(nextConfig);
-      setDraft({});
+      if (!keepDraft) setDraft({});
       setError('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'не удалось загрузить конфигурацию прокси');
@@ -268,6 +271,32 @@ export default function ProxyPanel() {
     setJsonEditor(null);
   };
 
+  const restartProxy = async () => {
+    const seqAtStart = applySeq.current;
+    setRestarting(true);
+    setError('');
+    setMessage('');
+    try {
+      const out = await api.proxyRestart();
+      // Не сбрасываем предупреждение, если за время перезапуска применили
+      // новое изменение, которому тоже нужен перезапуск процесса.
+      if (applySeq.current === seqAtStart) setRestart({ required: false, fields: [] });
+      setRestartDialog(false);
+      setReload('');
+      setMessage(
+        out.ready
+          ? 'telemt перезапущен, Control API отвечает'
+          : 'telemt перезапущен, Control API пока не отвечает',
+      );
+      await load(true);
+    } catch (err) {
+      setRestartDialog(false);
+      setError(err instanceof ApiError ? err.message : 'не удалось перезапустить telemt');
+    } finally {
+      setRestarting(false);
+    }
+  };
+
   const validate = async () => {
     setBusy(true);
     setError('');
@@ -293,6 +322,7 @@ export default function ProxyPanel() {
       const processRestart = Boolean(
         out.processRestartRequired || (out.restartRequired && !out.runtimeReloadRequired),
       );
+      applySeq.current += 1;
       setRestart({
         required: processRestart,
         fields: processRestart ? (out.deferredProcessFields ?? []) : [],
@@ -442,14 +472,21 @@ export default function ProxyPanel() {
         {error && <Alert theme="danger" message={error} onClose={() => setError('')} />}
         {message && <Alert theme="success" message={message} onClose={() => setMessage('')} />}
         {restart.required && (
-          <Alert
-            theme="warning"
-            title="Сохранено, но требует перезапуска telemt"
-            message={`Процесс telemt работает со старыми значениями. Отложенные параметры: ${
-              restart.fields.length > 0 ? restart.fields.join(', ') : 'есть параметры, которым нужен перезапуск'
-            }. Перезапустите контейнер командой docker compose restart telemt.`}
-            onClose={() => setRestart({ required: false, fields: [] })}
-          />
+          <>
+            <Alert
+              theme="warning"
+              title="Сохранено, но требует перезапуска telemt"
+              message={`Процесс telemt работает со старыми значениями. Отложенные параметры: ${
+                restart.fields.length > 0 ? restart.fields.join(', ') : 'есть параметры, которым нужен перезапуск'
+              }. Перезапустите контейнер кнопкой ниже или командой docker compose restart telemt.`}
+              onClose={() => setRestart({ required: false, fields: [] })}
+            />
+            <div className="row">
+              <Button view="action" onClick={() => setRestartDialog(true)}>
+                Перезапустить telemt
+              </Button>
+            </div>
+          </>
         )}
         {reload && <Text className="muted">{reload}</Text>}
         <TextInput
@@ -588,6 +625,27 @@ export default function ProxyPanel() {
           textButtonApply="Применить"
           textButtonCancel="Отмена"
           propsButtonApply={{ disabled: Boolean(jsonEditor?.error) }}
+        />
+      </Dialog>
+
+      <Dialog
+        open={restartDialog}
+        onOpenChange={setRestartDialog}
+        aria-label="Перезапустить telemt?"
+      >
+        <Dialog.Header caption="Перезапустить telemt?" />
+        <Dialog.Body>
+          <Text>
+            Активные подключения через прокси прервутся на несколько секунд. После перезапуска
+            применятся отложенные параметры.
+          </Text>
+        </Dialog.Body>
+        <Dialog.Footer
+          onClickButtonCancel={() => setRestartDialog(false)}
+          onClickButtonApply={() => void restartProxy()}
+          textButtonApply="Перезапустить"
+          textButtonCancel="Отмена"
+          propsButtonApply={{ loading: restarting, view: 'outlined-danger' }}
         />
       </Dialog>
     </Card>
