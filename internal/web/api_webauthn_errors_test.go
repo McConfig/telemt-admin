@@ -143,7 +143,7 @@ func TestPasskeyLoginFinishDisabledUser(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: pending})
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
-	if rr.Code != http.StatusUnauthorized {
+	if rr.Code != http.StatusUnauthorized || !strings.Contains(rr.Body.String(), `"code":"unauthorized"`) {
 		t.Fatalf("отключённая учётная запись: код %d, тело %s", rr.Code, rr.Body.String())
 	}
 }
