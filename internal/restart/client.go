@@ -72,7 +72,7 @@ func (c *Client) Restart(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("запрос перезапуска: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 		msg := strings.TrimSpace(string(body))

@@ -95,9 +95,9 @@ func (s *Server) restart(ctx context.Context) error {
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("Docker API: %w", err)
+		return fmt.Errorf("docker API: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNoContent {
 		var body struct {
 			Message string `json:"message"`
@@ -106,7 +106,7 @@ func (s *Server) restart(ctx context.Context) error {
 		if body.Message == "" {
 			body.Message = resp.Status
 		}
-		return fmt.Errorf("Docker API: %s", body.Message)
+		return fmt.Errorf("docker API: %s", body.Message)
 	}
 	return nil
 }
