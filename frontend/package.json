@@ -19,7 +19,7 @@
     "@gravity-ui/date-components": "^5.1.0",
     "@gravity-ui/date-utils": "^2.7.3",
     "@gravity-ui/icons": "^2.24.1",
-    "@gravity-ui/navigation": "^8.0.4",
+    "@gravity-ui/navigation": "^8.1.2",
     "@gravity-ui/table": "^2.0.1",
     "@gravity-ui/uikit": "^8.4.0",
     "@hello-pangea/dnd": "^18.0.1",
